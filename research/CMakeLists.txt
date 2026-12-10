@@ -21,7 +21,7 @@ target_include_directories(qwen_loopback PRIVATE "${ROOT}" "${ROOT}/vendor" "${I
 if(WIN32)
   target_include_directories(qwen_loopback BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/win32")
   if(MSVC)
-    target_compile_options(qwen_loopback PRIVATE /FI"${CMAKE_CURRENT_SOURCE_DIR}/win32/force.h" /utf-8 /arch:AVX2)
+    target_compile_options(qwen_loopback PRIVATE /FIforce.h /utf-8 /arch:AVX2)
     target_compile_definitions(qwen_loopback PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
   else()
     target_compile_options(qwen_loopback PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/win32/force.h" -mavx2 -mfma -mf16c)
