@@ -15,6 +15,9 @@
 #ifndef S_ISREG
 #define S_ISREG(mode) (((mode) & _S_IFMT) == _S_IFREG)
 #endif
+#ifndef S_ISDIR
+#define S_ISDIR(mode) (((mode) & _S_IFMT) == _S_IFDIR)
+#endif
 #define stat _stat64
 #define fstat _fstat64
 #ifndef O_CLOEXEC
