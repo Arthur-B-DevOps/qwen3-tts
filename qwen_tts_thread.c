@@ -132,6 +132,7 @@ static struct {
     HANDLE *threads;
     int nworkers;
     CRITICAL_SECTION mtx;
+    SRWLOCK submit;
     CONDITION_VARIABLE wake;
     CONDITION_VARIABLE complete;
     qwen_job_t *job;
@@ -195,6 +196,7 @@ void qwen_threadpool_start(int n_threads) {
     int want = n_threads > 1 ? n_threads - 1 : 0;
     if (!g_inited) {
         InitializeCriticalSection(&P.mtx);
+        InitializeSRWLock(&P.submit);
         InitializeConditionVariable(&P.wake);
         InitializeConditionVariable(&P.complete);
         P.generation = 0;
@@ -219,10 +221,11 @@ void qwen_threadpool_start(int n_threads) {
 
 void qwen_parallel(size_t nt, qwen_task_fn fn, void *ctx) {
     if (nt == 0) return;
-    if (!g_inited || P.nworkers == 0 || nt == 1) {
+    if (!g_inited || P.nworkers == 0 || nt == 1 || g_qp_depth) {
         for (size_t i = 0; i < nt; i++) fn(i, nt, ctx);
         return;
     }
+    AcquireSRWLockExclusive(&P.submit);
     qwen_job_t job;
     job.fn = fn; job.ctx = ctx; job.nt = nt; job.next = 0; job.tag = g_qwen_tls_tag;
     EnterCriticalSection(&P.mtx);
@@ -239,10 +242,12 @@ void qwen_parallel(size_t nt, qwen_task_fn fn, void *ctx) {
         SleepConditionVariableCS(&P.complete, &P.mtx, INFINITE);
     P.job = NULL;
     LeaveCriticalSection(&P.mtx);
+    ReleaseSRWLockExclusive(&P.submit);
 }
 
-/* One job slot and no submit lock held across the dispatch: a nested call deadlocks and
- * two submitters would overwrite each other's job.  No submit priority either. */
+/* One job slot. The submit lock protects it when Talker and the streaming
+ * decoder both schedule work, while a nested task executes locally. The
+ * pool does not run two teams in parallel or offer submit priority. */
 int qwen_pool_nested_dispatch_ok(void) { return 0; }
 int qwen_pool_concurrent_submit_ok(void) { return 0; }
 int qwen_pool_priority_ok(void) { return 0; }
