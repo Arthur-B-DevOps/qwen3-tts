@@ -123,9 +123,9 @@ static void request(socket_t fd, qwen_tts_ctx_t *model) {
     if (!line) { respond(fd, "400 Bad Request"); return; }
     *line = 0;
     if (!strcmp(input, "GET /health HTTP/1.1")) { respond(fd, "200 OK"); return; }
-    if (strcmp(input, "POST /v1/audio/speech HTTP/1.1")) { respond(fd, "404 Not Found"); return; }
+    int speech_route = !strcmp(input, "POST /v1/audio/speech HTTP/1.1");
     long body_size = -1;
-    int json = 0;
+    int json = 0, origin = 0;
     for (char *key = line + 2; key < end; key = line + 2) {
         line = strstr(key, "\r\n");
         if (!line || line > end) { respond(fd, "400 Bad Request"); return; }
@@ -141,8 +141,10 @@ static void request(socket_t fd, qwen_tts_ctx_t *model) {
                 respond(fd, "400 Bad Request"); return;
             }
             body_size = n;
-        } else if (!strcasecmp(key, "Transfer-Encoding") || !strcasecmp(key, "Origin")) {
+        } else if (!strcasecmp(key, "Transfer-Encoding")) {
             respond(fd, "400 Bad Request"); return;
+        } else if (!strcasecmp(key, "Origin")) {
+            origin = 1;
         } else if (!strcasecmp(key, "Content-Type")) {
             json = !strcasecmp(value, "application/json");
         }
@@ -156,6 +158,10 @@ static void request(socket_t fd, qwen_tts_ctx_t *model) {
         length += (size_t)n;
     }
     input[header_size + (size_t)body_size] = 0;
+    /* Winsock can reset a connection closed with unread request data. Drain a
+     * valid request body before rejecting the route or Origin. */
+    if (!speech_route) { respond(fd, "404 Not Found"); return; }
+    if (origin) { respond(fd, "400 Bad Request"); return; }
     const char *body = input + header_size;
     char *text = NULL, *voice = NULL, *language = NULL, *format = NULL;
     int valid = qwen_json_extract_string(body, "input", &text, NULL) == QWEN_JSON_STRING_VALID

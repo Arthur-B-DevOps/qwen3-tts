@@ -52,6 +52,9 @@ jobs:
         shell: pwsh
         run: |
           python -u research/bench.py build-research/qwen_loopback.exe "$env:RUNNER_TEMP/q8" qa-win-x64 --warm 0
+          $code = $LASTEXITCODE
+          if ($code -and (Test-Path qa-win-x64/server.log)) { Get-Content qa-win-x64/server.log -Tail 40 }
+          exit $code
       - uses: actions/upload-artifact@v7
         with:
           name: qwen-native-win-x64-pcm-wav
