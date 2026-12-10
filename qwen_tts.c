@@ -805,9 +805,8 @@ qwen_tts_ctx_t *qwen_tts_load_ex(const char *model_dir, int silent, int use_int8
 
     double t0 = time_ms();
     if (qwen_talker_load(ctx) != 0 || qwen_cp_load(ctx) != 0 || qwen_speech_decoder_load(ctx) != 0) {
-        ingot_st_close(ctx->safetensors);
-        ingot_st_close(ctx->speech_safetensors);
-        free(ctx); return NULL;
+        qwen_tts_unload(ctx);
+        return NULL;
     }
 
     if (ctx->is_base_model) {
@@ -856,6 +855,46 @@ void qwen_track_override(qwen_tts_ctx_t *ctx, void *ptr) {
         ctx->cap_owned_overrides = nc;
     }
     ctx->owned_overrides[ctx->n_owned_overrides++] = ptr;
+}
+
+/* The on-disk Q8 pack uses signed row-major bytes and one F32 scale per
+ * row. BF16 remains the internal prefill representation of this revision. */
+uint16_t *qwen_model_bf16(qwen_tts_ctx_t *ctx, const char *name) {
+    ingot_st *weights = ctx->safetensors;
+    const ingot_st_tensor *tensor = ingot_st_find(weights, name);
+    if (!tensor) return NULL;
+    const void *raw = ingot_st_data(weights, tensor);
+    if (!raw) return NULL;
+    if (tensor->dtype == INGOT_DT_BF16) return (uint16_t *)(uintptr_t)raw;
+    if (tensor->dtype != INGOT_DT_I8 || tensor->rank != 2 ||
+        !tensor->shape[0] || !tensor->shape[1] ||
+        tensor->nelem > SIZE_MAX / sizeof(uint16_t)) return NULL;
+
+    char scale_name[300];
+    int count = snprintf(scale_name, sizeof scale_name, "%s.q8_scale", name);
+    if (count < 0 || (size_t)count >= sizeof scale_name) return NULL;
+    const ingot_st_tensor *scales = ingot_st_find(weights, scale_name);
+    if (!scales || scales->dtype != INGOT_DT_F32 || scales->rank != 1 ||
+        scales->nelem != tensor->shape[0]) return NULL;
+    const unsigned char *scale_data = ingot_st_data(weights, scales);
+    if (!scale_data) return NULL;
+    uint16_t *decoded = aligned_malloc((size_t)tensor->nelem * sizeof *decoded);
+    if (!decoded) return NULL;
+    const int8_t *q = raw;
+    for (size_t row = 0, i = 0; row < tensor->shape[0]; row++) {
+        float scale;
+        memcpy(&scale, scale_data + row * sizeof scale, sizeof scale);
+        for (size_t col = 0; col < tensor->shape[1]; col++, i++) {
+            float value = q[i] * scale;
+            uint32_t bits;
+            memcpy(&bits, &value, sizeof bits);
+            decoded[i] = (uint16_t)((bits + 0x7fff + ((bits >> 16) & 1)) >> 16);
+        }
+    }
+    int before = ctx->n_owned_overrides;
+    qwen_track_override(ctx, decoded);
+    if (ctx->n_owned_overrides == before) { free(decoded); return NULL; }
+    return decoded;
 }
 
 void qwen_tts_unload(qwen_tts_ctx_t *ctx) {

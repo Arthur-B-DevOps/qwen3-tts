@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.22)
+project(qwen_loopback C)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set(ENGINE
+  qwen_tts.c qwen_tts_gguf.c qwen_tts_talker.c qwen_tts_code_predictor.c
+  qwen_tts_speech_decoder.c qwen_tts_kernels.c qwen_tts_dispatch.c qwen_tts_costmap.c
+  qwen_tts_sd_gemm.c qwen_tts_thread.c qwen_tts_kernels_generic.c qwen_tts_kernels_neon.c
+  qwen_tts_kernels_avx.c qwen_tts_audio.c qwen_tts_emotion.c qwen_tts_compose.c
+  qwen_tts_sampling.c qwen_tts_tokenizer.c qwen_json.c qwen_tts_voice_clone.c
+  qwen_tts_speech_encoder.c qwen_tts_kleidi.c qwen_tts_q8repack.c qwen_tts_q4export.c vendor/lz4.c)
+list(TRANSFORM ENGINE PREPEND "${ROOT}/")
+set(INGOT "${ROOT}/third_party/ingot")
+set(INGOT_NAMES dtype gguf safetensors wfile write cpu dequant dequant_iq kernels generic quantize)
+foreach(item IN LISTS INGOT_NAMES)
+  list(APPEND INGOT_SOURCES "${INGOT}/src/${item}.c")
+endforeach()
+add_executable(qwen_loopback server.c ${ENGINE} ${INGOT_SOURCES})
+target_include_directories(qwen_loopback PRIVATE "${ROOT}" "${ROOT}/vendor" "${INGOT}/include" "${CMAKE_CURRENT_SOURCE_DIR}")
+if(WIN32)
+  target_include_directories(qwen_loopback BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/win32")
+  if(MSVC)
+    target_compile_options(qwen_loopback PRIVATE /FI"${CMAKE_CURRENT_SOURCE_DIR}/win32/force.h" /utf-8 /arch:AVX2)
+    target_compile_definitions(qwen_loopback PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
+  else()
+    target_compile_options(qwen_loopback PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/win32/force.h" -mavx2 -mfma -mf16c)
+  endif()
+  find_path(OPENBLAS_INCLUDE cblas.h HINTS "${OPENBLAS_ROOT}/include" NO_DEFAULT_PATH REQUIRED)
+  find_library(OPENBLAS_LIBRARY NAMES libopenblas openblas HINTS "${OPENBLAS_ROOT}/lib" NO_DEFAULT_PATH REQUIRED)
+  target_include_directories(qwen_loopback PRIVATE "${OPENBLAS_INCLUDE}")
+  target_compile_definitions(qwen_loopback PRIVATE USE_BLAS)
+  target_link_libraries(qwen_loopback PRIVATE ws2_32 "${OPENBLAS_LIBRARY}")
+elseif(APPLE)
+  target_compile_options(qwen_loopback PRIVATE -O3 -march=native -ffast-math -fblocks)
+  target_compile_definitions(qwen_loopback PRIVATE USE_BLAS ACCELERATE_NEW_LAPACK)
+  target_link_libraries(qwen_loopback PRIVATE "-framework Accelerate")
+endif()

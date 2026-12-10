@@ -608,6 +608,7 @@ int qwen_tts_serve_prefork(qwen_tts_ctx_t *ctx, int port, int workers,
 void qwen_tts_unload(qwen_tts_ctx_t *ctx);
 
 void qwen_track_override(qwen_tts_ctx_t *ctx, void *ptr);
+uint16_t *qwen_model_bf16(qwen_tts_ctx_t *ctx, const char *name);
 
 qwen_tts_ctx_t *qwen_tts_clone_for_worker(const qwen_tts_ctx_t *base);
 void qwen_tts_free_clone(qwen_tts_ctx_t *ctx);

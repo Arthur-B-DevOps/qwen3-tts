@@ -120,12 +120,6 @@ static void f32_to_bf16_vec(uint16_t *dst, const float *src, int64_t n) {
 #endif
 }
 
-static uint16_t *get_bf16(void *ms, const char *name) {
-    const ingot_st_tensor *t = ingot_st_find((ingot_st *)ms, name);
-    if (!t || t->dtype != INGOT_DT_BF16) return NULL;
-    return (uint16_t *)(uintptr_t)ingot_st_data((ingot_st *)ms, t);
-}
-
 static float *get_f32(void *ms, const char *name) {
     const ingot_st_tensor *t = ingot_st_find((ingot_st *)ms, name);
     if (!t) return NULL;
@@ -337,7 +331,8 @@ int qwen_cp_load(qwen_tts_ctx_t *ctx) {
         char name[256];
         #define CP_LOAD_BF16(field, fmt, ...) do { \
             snprintf(name, sizeof(name), fmt, ##__VA_ARGS__); \
-            l->field = get_bf16(ctx->safetensors, name); \
+            l->field = qwen_model_bf16(ctx, name); \
+            if (!l->field) { fprintf(stderr, "Error: cannot read %s\n", name); return -1; } \
         } while(0)
         #define CP_LOAD_F32(field, fmt, ...) do { \
             snprintf(name, sizeof(name), fmt, ##__VA_ARGS__); \
@@ -374,15 +369,16 @@ int qwen_cp_load(qwen_tts_ctx_t *ctx) {
     for (int g = 0; g < 15; g++) {
         char name[256];
         snprintf(name, sizeof(name), "talker.code_predictor.lm_head.%d.weight", g);
-        ctx->cp_lm_head_bf16[g] = get_bf16(ctx->safetensors, name);
+        ctx->cp_lm_head_bf16[g] = qwen_model_bf16(ctx, name);
         snprintf(name, sizeof(name), "talker.code_predictor.model.codec_embedding.%d.weight", g);
-        ctx->cp_codec_emb_bf16[g] = get_bf16(ctx->safetensors, name);
+        ctx->cp_codec_emb_bf16[g] = qwen_model_bf16(ctx, name);
+        if (!ctx->cp_lm_head_bf16[g] || !ctx->cp_codec_emb_bf16[g]) return -1;
     }
 
     int talker_h = c->hidden_size;
     if (talker_h != cp_h) {
-        ctx->cp_mtp_proj_bf16 = get_bf16(ctx->safetensors, "talker.code_predictor.small_to_mtp_projection.weight");
-        uint16_t *bias_bf16 = get_bf16(ctx->safetensors, "talker.code_predictor.small_to_mtp_projection.bias");
+        ctx->cp_mtp_proj_bf16 = qwen_model_bf16(ctx, "talker.code_predictor.small_to_mtp_projection.weight");
+        uint16_t *bias_bf16 = qwen_model_bf16(ctx, "talker.code_predictor.small_to_mtp_projection.bias");
         if (bias_bf16) {
             ctx->cp_mtp_proj_bias = (float *)aligned_malloc(cp_h * sizeof(float));
             for (int i = 0; i < cp_h; i++) ctx->cp_mtp_proj_bias[i] = bf16_to_f32(bias_bf16[i]);

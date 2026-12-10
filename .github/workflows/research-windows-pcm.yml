@@ -1,0 +1,57 @@
+name: Research Windows PCM
+on:
+  push:
+    branches: [research/native-windows-pcm]
+    paths: ['research/**', 'qwen_tts*', '.github/workflows/research-windows-pcm.yml']
+permissions:
+  contents: read
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Fetch checked OpenBLAS Win64
+        shell: pwsh
+        run: |
+          $archive = "$env:RUNNER_TEMP\openblas.zip"
+          curl.exe --fail --location --retry 2 "https://github.com/OpenMathLib/OpenBLAS/releases/download/v0.3.34/OpenBLAS-0.3.34-x64.zip" --output $archive
+          if ($LASTEXITCODE) { throw "OpenBLAS download failed" }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLower() -ne 'e9cb6134541f36c27346d5fc5995652f060fba227cebbbabcbda5a5a44d7c76b') { throw "OpenBLAS SHA-256 mismatch" }
+          Expand-Archive $archive "$env:RUNNER_TEMP\openblas" -Force
+      - name: Build native x64 with clang-cl
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -products '*' -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual Studio toolchain missing' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $build = '@echo on' + "`r`n" + "call `"$vcvars`" || exit /b 1" + "`r`n" +
+            "where clang-cl || exit /b 1" + "`r`n" +
+            "cmake -S research -B build-research -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_BUILD_TYPE=Release -DOPENBLAS_ROOT=`"$env:RUNNER_TEMP\openblas`" || exit /b 1" + "`r`n" +
+            'cmake --build build-research || exit /b 1'
+          Set-Content -Path "$env:RUNNER_TEMP\build-qwen.cmd" -Value $build -Encoding ascii
+          & cmd.exe /c "$env:RUNNER_TEMP\build-qwen.cmd"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dll = Get-ChildItem "$env:RUNNER_TEMP\openblas" -Recurse -Filter libopenblas.dll | Select-Object -First 1
+          if (!$dll) { throw 'OpenBLAS DLL missing' }
+          Copy-Item $dll.FullName build-research
+          Get-ChildItem "$env:RUNNER_TEMP\openblas" -Recurse -Filter "*.dll" | ForEach-Object { Copy-Item $_.FullName build-research }
+      - name: Prepare checked Qwen 0.6B CustomVoice INT8 pack
+        shell: pwsh
+        run: |
+          python -m pip install 'numpy==2.5.5'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -u research/model_pack.py "$env:RUNNER_TEMP\bf16" "$env:RUNNER_TEMP\q8" --download
+      - name: Stream a Windows WAV from the native loopback server
+        shell: pwsh
+        run: |
+          python -u research/bench.py build-research/qwen_loopback.exe "$env:RUNNER_TEMP/q8" qa-win-x64 --warm 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: qwen-native-win-x64-pcm-wav
+          path: qa-win-x64/
+          if-no-files-found: error
