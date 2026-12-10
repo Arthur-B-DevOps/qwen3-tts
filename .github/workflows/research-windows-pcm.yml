@@ -9,6 +9,8 @@ jobs:
   windows-x64:
     runs-on: windows-latest
     timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -32,7 +34,7 @@ jobs:
           $build = '@echo on' + "`r`n" + "call `"$vcvars`" || exit /b 1" + "`r`n" +
             "where clang-cl || exit /b 1" + "`r`n" +
             "cmake -S research -B build-research -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_BUILD_TYPE=Release -DOPENBLAS_ROOT=`"$env:RUNNER_TEMP\openblas`" || exit /b 1" + "`r`n" +
-            'cmake --build build-research || exit /b 1'
+            'cmake --build build-research -- -k 0 || exit /b 1'
           Set-Content -Path "$env:RUNNER_TEMP\build-qwen.cmd" -Value $build -Encoding ascii
           & cmd.exe /c "$env:RUNNER_TEMP\build-qwen.cmd"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

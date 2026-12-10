@@ -27,6 +27,9 @@
 #define strcasecmp _stricmp
 #define strncasecmp _strnicmp
 #define getpid _getpid
+#ifndef __MINGW32__
+typedef int pid_t;
+#endif
 #define strtok_r strtok_s
 static inline void *qwen_win_malloc(size_t n) { return _aligned_malloc(n ? n : 1, 64); }
 static inline void *qwen_win_realloc(void *p, size_t n) {

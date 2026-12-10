@@ -25,6 +25,7 @@ def frame_metrics(port, phrase):
     chunks = []
     clock = onset = None
     next_play = 0.0
+    partial = b""
     try:
         conn.request("POST", "/v1/audio/speech", body=body,
                      headers={"Content-Type": "application/json"})
@@ -37,9 +38,11 @@ def frame_metrics(port, phrase):
             arrival = time.perf_counter() - start
             if clock is None:
                 clock = arrival
-            assert len(chunk) % 2 == 0
             chunks.append(chunk)
-            samples = array('h', chunk)
+            chunk = partial + chunk
+            end = len(chunk) & ~1
+            partial = chunk[end:]
+            samples = array('h', chunk[:end])
             if sys.byteorder != "little":
                 samples.byteswap()
             playback = max(arrival, next_play)
@@ -54,7 +57,7 @@ def frame_metrics(port, phrase):
         conn.close()
     elapsed = time.perf_counter() - start
     pcm = b''.join(chunks)
-    assert clock is not None and onset is not None and len(chunks) >= 2
+    assert not partial and clock is not None and onset is not None and len(chunks) >= 2
     dur = len(pcm) / 2 / SAMPLE_RATE
     return pcm, dict(first_pcm_s=clock, first_audio_s=onset, synthesis_s=elapsed,
                      audio_s=dur, rtf=elapsed/dur, reads=len(chunks))
@@ -128,7 +131,7 @@ def main():
     result = dict(phrase=PHRASE, ready_s=ready, peak_rss_bytes=peak, benchmarks=metrics,
                   wav_sha256=hashlib.sha256(wave_path.read_bytes()).hexdigest(),
                   binding="127.0.0.1", format="s16le, mono, 24000 Hz")
-    (args.output / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    (args.output / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, ensure_ascii=False), flush=True)
 
 if __name__ == "__main__":
