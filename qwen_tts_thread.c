@@ -877,9 +877,9 @@ static void lane_parallel(size_t nt, qwen_task_fn fn, void *ctx) {
 
 #endif
 
-#if defined(__APPLE__) && defined(__BLOCKS__) && !defined(QWEN_FORCE_PTHREAD)
+#if (defined(__APPLE__) && defined(__BLOCKS__) && !defined(QWEN_FORCE_PTHREAD)) || (defined(_WIN32) && !defined(QWEN_USE_PTHREADS))
 void qwen_pool_stats_report(void) { }
-/* GCD has no spin/narrow knobs: report the values as "not applicable". */
+/* GCD and Win32 have no spin/narrow knobs. */
 int qwen_pool_spin_value(void)   { return -1; }
 int qwen_pool_narrow_value(void) { return -1; }
 #endif

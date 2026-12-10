@@ -204,6 +204,7 @@ int main(int argc, char **argv) {
 #else
     signal(SIGPIPE, SIG_IGN);
 #endif
+    qwen_check_runtime_isa();
     qwen_set_threads(4);
     qwen_tts_ctx_t *model = qwen_tts_load_ex(argv[1], 1, 1, 0);
     if (!model) return 4;

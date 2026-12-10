@@ -81,6 +81,23 @@ static inline int qwen_win_nanosleep(const struct timespec *ts, struct timespec 
 }
 static inline struct tm *qwen_gmtime_r(const time_t *time, struct tm *out) { return gmtime_s(out, time) ? NULL : out; }
 #define gmtime_r qwen_gmtime_r
+#ifdef _MSC_VER
+#include <intrin.h>
+/* This research binary is built for AVX2. Query the OS AVX state instead
+ * of importing the GCC feature cache ABI under clang-cl. */
+static inline int qwen_win_cpu_supports(const char *feature) {
+    if (!strcmp(feature, "avx2")) return IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE);
+    if (!strcmp(feature, "avx")) return IsProcessorFeaturePresent(PF_AVX_INSTRUCTIONS_AVAILABLE);
+    if (!strcmp(feature, "fma") && IsProcessorFeaturePresent(PF_AVX_INSTRUCTIONS_AVAILABLE)) {
+        int info[4];
+        __cpuid(info, 1);
+        return !!(info[2] & (1 << 12));
+    }
+    return 0;
+}
+#define __builtin_cpu_init() ((void)0)
+#define __builtin_cpu_supports(feature) qwen_win_cpu_supports(feature)
+#endif
 #define clock_gettime qwen_win_clock_gettime
 #define nanosleep qwen_win_nanosleep
 #define malloc qwen_win_malloc
